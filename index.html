@@ -94,7 +94,7 @@
             </nav>
 
             <!-- Mobile Menu Button -->
-            <button class="sm:hidden text-white p-2 rounded-md hover:bg-green-700" onclick="toggleMobileMenu()">
+            <button class="sm:hidden text-white p-2 rounded-md hover:bg-green-700" onclick="toggleMobileMenu()" aria-label="Toggle mobile menu" title="Toggle mobile menu">
                 <svg id="menu-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
             </button>
         </div>
@@ -132,7 +132,7 @@
         <div class="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm">
             <div class="flex justify-between items-start">
                 <h3 id="modal-title" class="text-xl font-bold text-green-700">Notification</h3>
-                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600" title="Close modal">
                     <i data-lucide="x" class="w-6 h-6"></i>
                 </button>
             </div>
@@ -295,13 +295,11 @@
             
             // Orders placed by the current user (as buyer)
             const buyerQuery = db.collection('orders')
-                .where('buyerId', '==', userId)
-                .orderBy('createdAt', 'desc');
+                .where('buyerId', '==', userId);
 
             // Orders received by the current user (as seller)
             const sellerQuery = db.collection('orders')
-                .where('sellerId', '==', userId)
-                .orderBy('createdAt', 'desc');
+                .where('sellerIds', 'array-contains', userId);
 
             // Composite listener setup
             const unsubscribeBuyer = buyerQuery.onSnapshot(
@@ -406,15 +404,16 @@
                     createdAt: firebase.firestore.FieldValue.serverTimestamp(),
                     type: listing.type,
                     region: listing.region,
-                    pricePerUnit: listing.price
+                    pricePerUnit: listing.price,
+                    sellerIds: [listing.sellerId]
                 };
 
                 await db.collection('orders').add(orderData);
-                
+
                 // Clear the related item from cart
                 appState.cart = appState.cart.filter(item => item.listingId !== listingId);
                 updateCartBadge();
-                
+
                 return true;
             } catch (error) {
                 console.error('Error creating order:', error);
@@ -455,38 +454,7 @@
             }
         }
 
-        function loadOrders() {
-            // Load orders where user is the seller (for farmers) or buyer
-            if (appState.user.role === 'farmer') {
-                appState.unsubscribeOrders = db.collection('orders')
-                    .where('items', 'array-contains-any', [{sellerId: appState.user.id}])
-                    .orderBy('createdAt', 'desc')
-                    .onSnapshot((snapshot) => {
-                        appState.orders = snapshot.docs.map(doc => ({
-                            id: doc.id,
-                            ...doc.data()
-                        })).filter(order => 
-                            order.items.some(item => item.sellerId === appState.user.id)
-                        );
-                        render();
-                    }, (error) => {
-                        console.error('Error loading orders:', error);
-                    });
-            } else {
-                appState.unsubscribeOrders = db.collection('orders')
-                    .where('buyerId', '==', appState.user.id)
-                    .orderBy('createdAt', 'desc')
-                    .onSnapshot((snapshot) => {
-                        appState.orders = snapshot.docs.map(doc => ({
-                            id: doc.id,
-                            ...doc.data()
-                        }));
-                        render();
-                    }, (error) => {
-                        console.error('Error loading orders:', error);
-                    });
-            }
-        }
+
 
         // ===== CART FUNCTIONS =====
         function addToCart(listing) {
@@ -578,6 +546,7 @@
                     })),
                     totalAmount: total,
                     status: 'pending',
+                    sellerIds: [...new Set(appState.cart.map(item => item.sellerId))],
                     createdAt: firebase.firestore.FieldValue.serverTimestamp()
                 };
                 
